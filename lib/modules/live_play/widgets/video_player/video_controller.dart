@@ -414,13 +414,15 @@ class VideoController with ChangeNotifier {
 
     _volumeController = VolumeController.instance;
     _volumeController.showSystemUI = false;
-    registerVolumeListener();
 
+    final targetVolume = room.getSavedVolume();
     final currentVolume = await _volumeController.getVolume();
-    if (currentVolume > 0.001) {
-      final targetVolume = room.getSavedVolume();
+    if (!_ownsVolumeControls) return;
+    if (currentVolume > 0.001 && currentVolume != targetVolume) {
       await _volumeController.setVolume(targetVolume);
     }
+    if (!_ownsVolumeControls) return;
+    registerVolumeListener();
   }
 
   Future<void> _playVideo() async {
@@ -571,15 +573,29 @@ class VideoController with ChangeNotifier {
       state == BatteryState.charging || state == BatteryState.full;
 
   // 音量管理
+  static final _androidVolumeKeyPresses = const EventChannel(
+    'pure_live/playback_volume_keys',
+  ).receiveBroadcastStream();
+  StreamSubscription<dynamic>? _androidVolumeKeySubscription;
+  bool get _ownsVolumeControls => !_isDisposed && !_resourcesDestroyed && _playerManager.isActiveVideoController(this);
+
   void registerVolumeListener() {
     final volumeSub = _volumeController.addListener((volume) async {
-      if (_isDisposed) return;
+      if (!_ownsVolumeControls) return;
       currentVolume.value = volume;
       unawaited(room.saveCurrentVolume(volume));
       // 音量键等系统音量变化：临时静音自动解除（用户主动调音量即视为取消静音）
       await _unmuteIfTempMuted();
     }, fetchInitialVolume: true);
     _addSubscription(volumeSub);
+
+    if (PlatformUtils.isAndroid) {
+      _androidVolumeKeySubscription = _androidVolumeKeyPresses.listen((_) {
+        if (!_ownsVolumeControls) return;
+        // The system volume may stay unchanged at either end of its range.
+        unawaited(_unmuteIfTempMuted());
+      });
+    }
   }
 
   /// 右上角一键静音：仅把播放器内核音量置 0（移动端内核音量恒为 1.0，
@@ -939,6 +955,8 @@ class VideoController with ChangeNotifier {
   Future<void> destory() async {
     if (_resourcesDestroyed) return;
     _resourcesDestroyed = true;
+    await _androidVolumeKeySubscription?.cancel();
+    _androidVolumeKeySubscription = null;
 
     if (PlatformHelper.supportsVolumeController) {
       if (allowScreenKeepOn) await WakelockPlus.disable();

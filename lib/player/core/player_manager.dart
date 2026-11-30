@@ -227,6 +227,8 @@ class PlayerManager {
     _videoController = controller;
   }
 
+  bool isActiveVideoController(VideoController controller) => identical(_videoController, controller);
+
   void detachVideoController(VideoController controller) {
     if (identical(_videoController, controller)) {
       _videoController = null;

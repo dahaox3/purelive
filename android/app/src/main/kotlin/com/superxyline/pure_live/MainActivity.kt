@@ -4,7 +4,6 @@ import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.view.KeyEvent
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -18,11 +17,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.view.Display
+import android.view.KeyEvent
 import com.ryanheise.audioservice.AudioServiceActivity
 import com.superxyline.purelive.widget.EsportsWidgetProvider
 import com.superxyline.purelive.widget.LiveRoomsWidgetProvider
 import com.superxyline.purelive.widget.WidgetData
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : AudioServiceActivity() {
@@ -34,6 +35,7 @@ class MainActivity : AudioServiceActivity() {
         private const val LOCAL_NETWORK_CHANNEL = "pure_live/local_network"
         private const val APP_WIDGET_CHANNEL = "pure_live/app_widget"
         private const val DEVICE_TYPE_CHANNEL = "pure_live/device_type"
+        private const val PLAYBACK_VOLUME_KEYS_CHANNEL = "pure_live/playback_volume_keys"
         private const val LOCAL_NETWORK_REQUEST_CODE = 0x4C4E
 
         /// 快捷方式/小组件共用的导航参数："platform|roomId" 或 "esports"
@@ -68,6 +70,9 @@ class MainActivity : AudioServiceActivity() {
     private var displayModeChannel: MethodChannel? = null
     private var appShortcutsChannel: MethodChannel? = null
     private var shareChannel: MethodChannel? = null
+    private var playbackVolumeKeyChannel: EventChannel? = null
+    private var playbackVolumeKeySink: EventChannel.EventSink? = null
+    private val audioManager by lazy { getSystemService(Context.AUDIO_SERVICE) as AudioManager }
     private var pendingShortcutRoom: String? = null
     private var pendingShareText: String? = null
     private var displayListenerRegistered = false
@@ -91,6 +96,20 @@ class MainActivity : AudioServiceActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        playbackVolumeKeyChannel = EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            PLAYBACK_VOLUME_KEYS_CHANNEL,
+        ).also { channel ->
+            channel.setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    playbackVolumeKeySink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    playbackVolumeKeySink = null
+                }
+            })
+        }
         appShortcutsChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             APP_SHORTCUTS_CHANNEL,
@@ -208,6 +227,26 @@ class MainActivity : AudioServiceActivity() {
             }
         }
         applyPreferredDisplayMode(highRefreshRateEnabled)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val direction = when (event.keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> AudioManager.ADJUST_RAISE
+            KeyEvent.KEYCODE_VOLUME_DOWN -> AudioManager.ADJUST_LOWER
+            else -> return super.dispatchKeyEvent(event)
+        }
+        val sink = playbackVolumeKeySink ?: return super.dispatchKeyEvent(event)
+        if (audioManager.isVolumeFixed || audioManager.mode != AudioManager.MODE_NORMAL) {
+            return super.dispatchKeyEvent(event)
+        }
+
+        // Handle the key before Flutter focus can consume it. Android still
+        // applies the media stream's normal volume steps and shows its panel.
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, AudioManager.FLAG_SHOW_UI)
+            if (event.repeatCount == 0) sink.success(null)
+        }
+        return true
     }
 
     /// TV 遥控菜单键：Android 层直接转发给 Dart（Flutter 对 KEYCODE_MENU 的
@@ -381,6 +420,9 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(displayModeRefresh)
+        playbackVolumeKeyChannel?.setStreamHandler(null)
+        playbackVolumeKeyChannel = null
+        playbackVolumeKeySink = null
         displayModeChannel = null
         deviceTypeChannel = null
         widgetRefreshChannel = null
