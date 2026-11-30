@@ -10,6 +10,7 @@ import 'package:pure_live/common/services/settings_service.dart';
 import 'package:pure_live/common/services/utils/hive_rx.dart';
 import 'package:pure_live/common/utils/hive_pref_util.dart';
 import 'package:pure_live/get/get.dart';
+import 'package:pure_live/modules/live_play/controllers/danmaku_similarity_filter.dart';
 import 'package:pure_live/modules/live_play/controllers/danmaku_text_filter.dart';
 import 'package:pure_live/modules/live_play/controllers/repeated_danmaku_filter.dart';
 import 'package:pure_live/modules/live_play/widgets/danmaku_list_view.dart';
@@ -17,13 +18,14 @@ import 'package:pure_live/modules/live_play/widgets/danmaku_list_view.dart';
 LiveMessage _chat(
   String text, {
   String uid = '101',
+  String name = 'viewer',
   String userLevel = '',
   String fansLevel = '',
   bool isLocal = false,
 }) {
   return LiveMessage(
     type: LiveMessageType.chat,
-    userName: 'viewer',
+    userName: name,
     userId: uid,
     userLevel: userLevel,
     fansLevel: fansLevel,
@@ -63,7 +65,7 @@ void main() {
     expect(settings.blocksDouyuDanmaku(_chat('local', uid: '100', isLocal: true)), isFalse);
   });
 
-  test('only exact matches increment the visible representative when both filters run', () {
+  test('exact and similar matches each increment the same representative once', () {
     settings.collapseRepeatedDanmaku.v = true;
     settings.enableDanmakuSimilarityFilter.v = true;
     final filter = DanmakuTextFilter(settings);
@@ -74,12 +76,33 @@ void main() {
 
     expect(filter.accepts(first), isTrue);
     expect(filter.accepts(similar), isFalse);
+    expect(first.repeatCount!.value, 2);
     expect(filter.accepts(_chat(similar.message)), isFalse);
-    expect(first.repeatCount!.value, 1);
+    expect(first.repeatCount!.value, 3);
     expect(similar.repeatCount, isNull);
     expect(filter.accepts(identical), isFalse);
-    expect(first.repeatCount!.value, 2);
+    expect(first.repeatCount!.value, 4);
     expect(filter.accepts(_chat(first.message, isLocal: true)), isTrue);
+    expect(first.repeatCount!.value, 4);
+  });
+
+  test('similar groups keep the first comparison text until their window expires', () {
+    var now = DateTime(2026);
+    final filter = DanmakuSimilarityFilter(similarityThreshold: 90, clock: () => now);
+    final first = _chat('abcdefghij');
+    final similar = _chat('abcdefghix');
+    final similarOnlyToSecond = _chat('abcdefghxx');
+
+    expect(filter.shouldDisplay(first), isTrue);
+    now = now.add(const Duration(seconds: 2));
+    expect(filter.shouldDisplay(similar), isFalse);
+    expect(filter.shouldDisplay(similarOnlyToSecond), isTrue);
+    expect(first.repeatCount!.value, 2);
+    expect(similarOnlyToSecond.repeatCount!.value, 1);
+    now = now.add(const Duration(seconds: 4));
+    final next = _chat(first.message);
+    expect(filter.shouldDisplay(next), isTrue);
+    expect(next.repeatCount!.value, 1);
     expect(first.repeatCount!.value, 2);
   });
 
@@ -96,15 +119,25 @@ void main() {
     expect(first.repeatCount!.value, 3);
   });
 
-  testWidgets('Android chat row updates the count and animates the font size in place', (tester) async {
+  testWidgets('similar-only mode keeps the first Android chat row and smoothly enlarges it', (tester) async {
+    settings.enableDanmakuSimilarityFilter.v = true;
+    final filter = DanmakuTextFilter(settings);
+    addTearDown(filter.dispose);
     Get.put<SettingsService>(_TestSettingsService(settings));
     addTearDown(Get.reset);
-    final first = _chat('counted')..trackRepeats();
+    final first = _chat('欢迎来到这个直播间！', name: 'first viewer');
+    final similar = _chat('欢迎来到这个直播间！！', name: 'later viewer', uid: '102');
+    expect(filter.accepts(first), isTrue);
     await tester.pumpWidget(
       GetMaterialApp(
         theme: ThemeData(platform: TargetPlatform.android),
         initialRoute: '/',
-        getPages: [GetPage(name: '/', page: () => Scaffold(body: DanmakuItem(danmaku: first)))],
+        getPages: [
+          GetPage(
+            name: '/',
+            page: () => Scaffold(body: DanmakuItem(danmaku: first)),
+          ),
+        ],
       ),
     );
     await tester.pumpAndSettle();
@@ -113,17 +146,17 @@ void main() {
     double messageFont() => (rowText().children![1] as TextSpan).style!.fontSize!;
     final baseSize = messageFont();
 
-    first.countRepeat();
+    expect(filter.accepts(similar), isFalse);
     await tester.pump();
-    expect(rowText().toPlainText(), contains('×2'));
+    expect(rowText().toPlainText(), 'first viewer: 欢迎来到这个直播间！ ×2');
     expect(messageFont(), baseSize);
 
     settings.enlargeRepeatedDanmaku.v = true;
-    first.countRepeat();
+    expect(filter.accepts(_chat(similar.message, uid: '103')), isFalse);
     await tester.pump();
     expect(messageFont(), baseSize);
     await tester.pump(const Duration(milliseconds: 80));
-    expect(rowText().toPlainText(), contains('×3'));
+    expect(rowText().toPlainText(), 'first viewer: 欢迎来到这个直播间！ ×3');
     expect(messageFont(), allOf(greaterThan(baseSize), lessThan(baseSize * 1.1)));
     await tester.pump(const Duration(milliseconds: 220));
     expect(messageFont(), closeTo(baseSize * 1.1, 0.001));

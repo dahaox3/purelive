@@ -1,8 +1,7 @@
-import 'dart:collection';
-
 import 'package:fuzzywuzzy/fuzzywuzzy.dart';
+import 'package:pure_live/common/models/live_message.dart';
 
-/// Filters similar danmaku messages within a configurable time window.
+/// Merges similar danmaku into the first displayed message for each group.
 ///
 /// A message is considered a duplicate when its similarity score with
 /// a recently cached message reaches [similarityThreshold].
@@ -34,7 +33,7 @@ class DanmakuSimilarityFilter {
 
   final DateTime Function() _clock;
 
-  final LinkedHashMap<String, _CachedDanmaku> _cache = LinkedHashMap();
+  final _cache = <String, _CachedDanmaku>{};
 
   int _lastComparisonCount = 0;
 
@@ -68,9 +67,9 @@ class DanmakuSimilarityFilter {
   /// Returns whether the specified message should be displayed.
   ///
   /// Returns `true` when the message is considered new.
-  /// Returns `false` when it is too similar to a recently displayed message.
-  bool shouldDisplay(String text) {
-    final normalizedText = _normalizeText(text);
+  /// A match increments the displayed message's counter and keeps its content.
+  bool shouldDisplay(LiveMessage message) {
+    final normalizedText = message.message.trim();
 
     if (normalizedText.isEmpty) {
       return false;
@@ -85,9 +84,7 @@ class DanmakuSimilarityFilter {
     final cachedMessage = _cache[normalizedText];
 
     if (cachedMessage != null) {
-      cachedMessage.count++;
-      cachedMessage.lastSeenAt = now;
-      _markAsNewest(normalizedText, cachedMessage);
+      _mergeInto(normalizedText, cachedMessage, now);
       return false;
     }
 
@@ -99,20 +96,17 @@ class DanmakuSimilarityFilter {
         skipped--;
         continue;
       }
-      final cached = entry.value;
       _lastComparisonCount++;
-      final similarity = partialRatio(cached.text, normalizedText);
+      final similarity = partialRatio(entry.key, normalizedText);
 
       if (similarity >= _similarityThreshold) {
-        cached.count++;
-        cached.lastSeenAt = now;
-        _markAsNewest(entry.key, cached);
+        _mergeInto(entry.key, entry.value, now);
         return false;
       }
     }
 
-    // Store the new message as a similarity reference.
-    _cache[normalizedText] = _CachedDanmaku(text: normalizedText, lastSeenAt: now);
+    message.trackRepeats();
+    _cache[normalizedText] = _CachedDanmaku(message, now);
 
     _trimCache();
 
@@ -137,26 +131,16 @@ class DanmakuSimilarityFilter {
     }
   }
 
-  void _markAsNewest(String key, _CachedDanmaku value) {
+  void _mergeInto(String key, _CachedDanmaku cached, DateTime now) {
     _cache.remove(key);
-    _cache[key] = value;
-  }
-
-  /// Removes whitespace characters without modifying the actual message.
-  ///
-  /// Emoji, punctuation, Unicode characters and other special characters
-  /// are intentionally preserved for similarity comparison.
-  String _normalizeText(String text) {
-    return text.trim();
+    _cache[key] = cached..lastSeenAt = now;
+    cached.message.countRepeat();
   }
 }
 
 class _CachedDanmaku {
-  _CachedDanmaku({required this.text, required this.lastSeenAt}) : count = 1;
+  _CachedDanmaku(this.message, this.lastSeenAt);
 
-  final String text;
-
+  final LiveMessage message;
   DateTime lastSeenAt;
-
-  int count;
 }

@@ -36,7 +36,7 @@ class DanmakuTextFilter {
         )) {
       return false;
     }
-    if (settings.enableDanmakuSimilarityFilter.v && !_similarity.shouldDisplay(message.message)) {
+    if (settings.enableDanmakuSimilarityFilter.v && !_similarity.shouldDisplay(message)) {
       return false;
     }
     if (now != null) _repeated.remember(message, now: now);

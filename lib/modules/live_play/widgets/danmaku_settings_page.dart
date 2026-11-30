@@ -65,6 +65,15 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
     final theme = Theme.of(context);
     final Color labelColor = theme.colorScheme.onSurface;
     final Color digitColor = theme.colorScheme.primary;
+    final danmakuSettings = SettingsService.to.danmaku;
+    Widget enlargeMergedSwitch() => _switch(
+      theme,
+      title: i18n('enlarge_repeated_danmaku'),
+      value: danmakuSettings.enlargeRepeatedDanmaku.v,
+      onChanged: (v) => danmakuSettings.enlargeRepeatedDanmaku.v = v,
+      labelColor: labelColor,
+    );
+
     Widget reactiveCard(List<Widget> Function() builder) => Obx(() {
           final children = builder();
           if (isEmbedded) {
@@ -392,13 +401,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                     labelColor: labelColor,
                     digitColor: digitColor,
                   ),
-                  _switch(
-                    theme,
-                    title: i18n('enlarge_repeated_danmaku'),
-                    value: SettingsService.to.danmaku.enlargeRepeatedDanmaku.v,
-                    onChanged: (v) => SettingsService.to.danmaku.enlargeRepeatedDanmaku.v = v,
-                    labelColor: labelColor,
-                  ),
+                  enlargeMergedSwitch(),
                 ],
               ],
             ),
@@ -414,7 +417,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                   onChanged: (v) => SettingsService.to.danmaku.enableDanmakuSimilarityFilter.v = v,
                   labelColor: labelColor,
                 ),
-                if (SettingsService.to.danmaku.enableDanmakuSimilarityFilter.v)
+                if (SettingsService.to.danmaku.enableDanmakuSimilarityFilter.v) ...[
                   _counter(
                     theme,
                     title: i18n('danmaku_similarity_threshold'),
@@ -425,6 +428,8 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                     labelColor: labelColor,
                     digitColor: digitColor,
                   ),
+                  if (!danmakuSettings.collapseRepeatedDanmaku.v) enlargeMergedSwitch(),
+                ],
               ],
             ),
             const SizedBox(height: 20),
