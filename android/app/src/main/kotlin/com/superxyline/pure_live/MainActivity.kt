@@ -10,6 +10,7 @@ import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
 import android.hardware.display.DisplayManager
+import android.media.AudioManager
 import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
@@ -368,6 +369,8 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Keep the hardware keys on media volume while playback starts or pauses.
+        setVolumeControlStream(AudioManager.STREAM_MUSIC)
         scheduleDisplayModeRefresh(delayMillis = 0)
     }
 

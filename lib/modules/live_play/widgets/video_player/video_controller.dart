@@ -573,9 +573,11 @@ class VideoController with ChangeNotifier {
   // 音量管理
   void registerVolumeListener() {
     final volumeSub = _volumeController.addListener((volume) async {
+      if (_isDisposed) return;
+      currentVolume.value = volume;
+      unawaited(room.saveCurrentVolume(volume));
       // 音量键等系统音量变化：临时静音自动解除（用户主动调音量即视为取消静音）
       await _unmuteIfTempMuted();
-      room.saveCurrentVolume(volume);
     }, fetchInitialVolume: true);
     _addSubscription(volumeSub);
   }
