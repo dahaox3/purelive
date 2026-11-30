@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:pure_live/get/get.dart';
+import 'package:pure_live/common/models/live_message.dart';
 import 'package:pure_live/common/services/utils/hive_rx.dart';
 import 'package:pure_live/common/services/display_mode_service.dart';
 
@@ -98,10 +99,30 @@ class DanmakuSettingsController extends GetxController {
   // ---- 上游移植：重复弹幕合并 + 相似弹幕过滤 ----
   final RxBool collapseRepeatedDanmaku = hiveBool('collapseRepeatedDanmaku', false);
   final RxInt repeatedDanmakuWindowSeconds = hiveInt('repeatedDanmakuWindowSeconds', 5);
+  final RxBool enlargeRepeatedDanmaku = hiveBool('enlargeRepeatedDanmaku', false);
   final RxBool enableDanmakuSimilarityFilter = hiveBool('enableDanmakuSimilarityFilter', false);
   final RxInt danmakuSimilarityThreshold = hiveInt('danmakuSimilarityThreshold', 85);
   final RxInt danmakuSimilarityCacheDuration = hiveInt('danmakuSimilarityCacheDuration', 3);
   final RxInt danmakuSimilarityMaxCacheSize = hiveInt('danmakuSimilarityMaxCacheSize', 100);
+
+  final RxList<String> blockedDouyuDanmakuUids = hiveStringList('blockedDouyuDanmakuUids', []);
+  final RxInt minDouyuDanmakuUserLevel = hiveInt('minDouyuDanmakuUserLevel', 0);
+  final RxInt minDouyuDanmakuFansLevel = hiveInt('minDouyuDanmakuFansLevel', 0);
+
+  bool blocksDouyuDanmaku(LiveMessage message) {
+    if (message.isLocal || message.type != LiveMessageType.chat) return false;
+    if (message.userId.isNotEmpty && blockedDouyuDanmakuUids.contains(message.userId)) return true;
+    final userLevel = int.tryParse(message.userLevel);
+    final fansLevel = int.tryParse(message.fansLevel);
+    return (minDouyuDanmakuUserLevel.v > 0 &&
+            userLevel != null &&
+            userLevel >= 0 &&
+            userLevel < minDouyuDanmakuUserLevel.v) ||
+        (minDouyuDanmakuFansLevel.v > 0 &&
+            fansLevel != null &&
+            fansLevel >= 0 &&
+            fansLevel < minDouyuDanmakuFansLevel.v);
+  }
 
   // ---- B 站官方弹幕屏蔽（云端直同步，本地存快照）----
   /// 开关：开启后官方屏蔽列表参与本地弹幕过滤（关键词 5 平台全局生效，
@@ -247,6 +268,10 @@ class DanmakuSettingsController extends GetxController {
       'enableDanmakuLongPressInteraction': enableDanmakuLongPressInteraction.v,
       'savedDanmakuTemplate': savedDanmakuTemplate.v,
       'officialShieldEnabled': officialShieldEnabled.v,
+      'enlargeRepeatedDanmaku': enlargeRepeatedDanmaku.v,
+      'blockedDouyuDanmakuUids': blockedDouyuDanmakuUids.toList(),
+      'minDouyuDanmakuUserLevel': minDouyuDanmakuUserLevel.v,
+      'minDouyuDanmakuFansLevel': minDouyuDanmakuFansLevel.v,
       'enablePipDanmaku': enablePipDanmaku.v,
       'pipDanmakuAutoScale': pipDanmakuAutoScale.v,
       'pipDanmakuNoEmojiMode': pipDanmakuNoEmojiMode.v,
@@ -303,6 +328,10 @@ class DanmakuSettingsController extends GetxController {
     enableDanmakuLongPressInteraction.v = json['enableDanmakuLongPressInteraction'] ?? true;
     savedDanmakuTemplate.v = json['savedDanmakuTemplate']?.toString() ?? '';
     officialShieldEnabled.v = json['officialShieldEnabled'] ?? false;
+    enlargeRepeatedDanmaku.v = json['enlargeRepeatedDanmaku'] == true;
+    blockedDouyuDanmakuUids.v = _douyuUids(json['blockedDouyuDanmakuUids']);
+    minDouyuDanmakuUserLevel.v = _douyuLevel(json['minDouyuDanmakuUserLevel']);
+    minDouyuDanmakuFansLevel.v = _douyuLevel(json['minDouyuDanmakuFansLevel']);
     enablePipDanmaku.v = json['enablePipDanmaku'] ?? defaultEnablePipDanmaku;
     pipDanmakuAutoScale.v = json['pipDanmakuAutoScale'] ?? defaultPipDanmakuAutoScale;
     pipDanmakuNoEmojiMode.v =
@@ -328,6 +357,14 @@ class DanmakuSettingsController extends GetxController {
     pipDanmakuFps.v = (json['pipDanmakuFps'] ?? defaultPipDanmakuFps).toInt().clamp(15, 240).toInt();
     pipDanmakuAutoFps.v = json['pipDanmakuAutoFps'] ?? true;
   }
+
+  static List<String> _douyuUids(Object? value) {
+    if (value is! List) return [];
+    final uidPattern = RegExp(r'^[1-9][0-9]*$');
+    return value.map((uid) => uid.toString().trim()).where(uidPattern.hasMatch).toSet().toList();
+  }
+
+  static int _douyuLevel(Object? value) => (int.tryParse(value.toString()) ?? 0).clamp(0, 999);
 
   static Map<String, dynamic> extractConfig(Map<String, dynamic>? rootConfig) {
     final danmaku = rootConfig?['danmaku'] as Map<String, dynamic>? ?? {};
@@ -366,6 +403,10 @@ class DanmakuSettingsController extends GetxController {
       'enableDanmakuLongPressInteraction': danmaku['enableDanmakuLongPressInteraction'] ?? true,
       'savedDanmakuTemplate': danmaku['savedDanmakuTemplate']?.toString() ?? '',
       'officialShieldEnabled': danmaku['officialShieldEnabled'] ?? false,
+      'enlargeRepeatedDanmaku': danmaku['enlargeRepeatedDanmaku'] == true,
+      'blockedDouyuDanmakuUids': _douyuUids(danmaku['blockedDouyuDanmakuUids']),
+      'minDouyuDanmakuUserLevel': _douyuLevel(danmaku['minDouyuDanmakuUserLevel']),
+      'minDouyuDanmakuFansLevel': _douyuLevel(danmaku['minDouyuDanmakuFansLevel']),
       'enablePipDanmaku': danmaku['enablePipDanmaku'] ?? defaultEnablePipDanmaku,
       'pipDanmakuAutoScale': danmaku['pipDanmakuAutoScale'] ?? defaultPipDanmakuAutoScale,
       'pipDanmakuNoEmojiMode':

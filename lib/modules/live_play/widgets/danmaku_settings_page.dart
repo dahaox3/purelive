@@ -381,7 +381,7 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                   onChanged: (v) => SettingsService.to.danmaku.collapseRepeatedDanmaku.v = v,
                   labelColor: labelColor,
                 ),
-                if (SettingsService.to.danmaku.collapseRepeatedDanmaku.v)
+                if (SettingsService.to.danmaku.collapseRepeatedDanmaku.v) ...[
                   _counter(
                     theme,
                     title: i18n('repeated_danmaku_window'),
@@ -392,6 +392,14 @@ class _DanmakuSettingsPageState extends State<DanmakuSettingsContent> {
                     labelColor: labelColor,
                     digitColor: digitColor,
                   ),
+                  _switch(
+                    theme,
+                    title: i18n('enlarge_repeated_danmaku'),
+                    value: SettingsService.to.danmaku.enlargeRepeatedDanmaku.v,
+                    onChanged: (v) => SettingsService.to.danmaku.enlargeRepeatedDanmaku.v = v,
+                    labelColor: labelColor,
+                  ),
+                ],
               ],
             ),
             const SizedBox(height: 20),

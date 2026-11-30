@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'barrage_item.dart';
+import '../../render/barrage/barrage_repeat_display.dart';
 
 class BarrageEntry {
   BarrageEntry({required this.item, required this.creationTime});
@@ -46,6 +47,15 @@ class BarrageEntry {
   String? pictureCacheKey;
 
   double? cachedWidth;
+  BarrageRepeatDisplay? repeatDisplay;
+  double get visualWidth => repeatDisplay?.visualWidth ?? width;
+  double get visualHeight => height * (repeatDisplay?.scale ?? 1.0);
+  double get visualTop => y + (height - visualHeight) / 2;
+
+  void disposeRepeatDisplay() {
+    repeatDisplay?.dispose();
+    repeatDisplay = null;
+  }
 
   // =========================
   // reset（必须同步 v2 字段）

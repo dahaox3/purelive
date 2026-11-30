@@ -1,5 +1,6 @@
 import 'dart:ui';
 import 'package:flame_barrage/flame_barrage.dart';
+import 'package:flutter/foundation.dart';
 
 class BarrageItem {
   const BarrageItem({
@@ -26,6 +27,8 @@ class BarrageItem {
     this.onTapUp,
     this.onTapCancel,
     this.isOwn = false,
+    this.repeatCount,
+    this.enlargeOnRepeat,
   });
 
   final String content;
@@ -36,6 +39,10 @@ class BarrageItem {
   /// 是否为用户自己发送的弹幕（本地回显/实际发出），渲染时加框突出
   final bool isOwn;
   final int priority;
+  final ValueListenable<int>? repeatCount;
+  final bool Function()? enlargeOnRepeat;
+
+  static double scaleForRepeatCount(int count) => 1.0 + (count - 1).clamp(0, 8) * 0.05;
 
   final Color? textColor;
   final double? fontSize;

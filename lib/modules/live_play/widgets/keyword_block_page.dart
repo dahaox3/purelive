@@ -108,6 +108,15 @@ class _KeywordBlockPageState extends State<KeywordBlockPage> {
       physics: const PureLiveScrollPhysics(),
       scrollCacheExtent: const ScrollCacheExtent.pixels(360),
       slivers: [
+        SliverToBoxAdapter(
+          child: ListTile(
+            leading: const Icon(Icons.person_off_outlined),
+            title: Text(i18n('douyu_danmaku_block_title')),
+            subtitle: Text(i18n('douyu_danmaku_block_summary')),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: _showDouyuBlockSettings,
+          ),
+        ),
         SliverPadding(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
           sliver: SliverToBoxAdapter(
@@ -191,6 +200,74 @@ class _KeywordBlockPageState extends State<KeywordBlockPage> {
         }),
         const SliverToBoxAdapter(child: SizedBox(height: 24)),
       ],
+    );
+  }
+
+  Future<void> _showDouyuBlockSettings() async {
+    final settings = SettingsService.to.danmaku;
+    final formKey = GlobalKey<FormState>();
+    final separators = RegExp(r'[\s,，;；]+');
+    final uidPattern = RegExp(r'^[1-9][0-9]*$');
+    List<String> readUids(String? value) =>
+        (value ?? '').split(separators).where((uid) => uid.isNotEmpty).toSet().toList();
+    String? validateLevel(String? value) {
+      final raw = (value ?? '').trim();
+      final level = int.tryParse(raw);
+      if (raw.isEmpty || (level != null && level >= 0 && level <= 999)) return null;
+      return i18n('douyu_danmaku_block_invalid_level');
+    }
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        scrollable: true,
+        title: Text(i18n('douyu_danmaku_block_title')),
+        content: Form(
+          key: formKey,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(i18n('douyu_danmaku_block_help')),
+              const SizedBox(height: 12),
+              TextFormField(
+                initialValue: settings.blockedDouyuDanmakuUids.join('\n'),
+                minLines: 2,
+                maxLines: 4,
+                keyboardType: TextInputType.multiline,
+                decoration: InputDecoration(labelText: i18n('douyu_danmaku_block_uids')),
+                validator: (value) =>
+                    readUids(value).every(uidPattern.hasMatch) ? null : i18n('douyu_danmaku_block_invalid_uid'),
+                onSaved: (value) => settings.blockedDouyuDanmakuUids.v = readUids(value),
+              ),
+              for (final (label, setting) in [
+                ('douyu_danmaku_block_user_level', settings.minDouyuDanmakuUserLevel),
+                ('douyu_danmaku_block_fans_level', settings.minDouyuDanmakuFansLevel),
+              ]) ...[
+                const SizedBox(height: 12),
+                TextFormField(
+                  initialValue: setting.v.toString(),
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(labelText: i18n(label)),
+                  validator: validateLevel,
+                  onSaved: (value) => setting.v = int.tryParse((value ?? '').trim()) ?? 0,
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(i18n('cancel'))),
+          FilledButton(
+            onPressed: () {
+              final form = formKey.currentState;
+              if (form == null || !form.validate()) return;
+              form.save();
+              Navigator.of(dialogContext).pop();
+            },
+            child: Text(i18n('save')),
+          ),
+        ],
+      ),
     );
   }
 

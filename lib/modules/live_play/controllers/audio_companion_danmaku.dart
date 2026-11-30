@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:pure_live/common/index.dart';
 import 'package:pure_live/core/common/core_log.dart';
 import 'package:pure_live/core/interface/live_danmaku.dart';
+import 'package:pure_live/modules/live_play/controllers/danmaku_message_gate.dart';
+import 'package:pure_live/modules/live_play/controllers/danmaku_text_filter.dart';
 import 'package:pure_live/modules/live_play/controllers/live_play_controller.dart';
 
 /// 副音轨房间的弹幕连接（独立于主弹幕会话 [DanmakuController]）。
@@ -21,8 +23,10 @@ class AudioCompanionDanmaku {
   AudioCompanionDanmaku(this._main);
 
   final LivePlayController _main;
+  final _messageGate = DanmakuMessageGate();
   LiveDanmaku? _engine;
   LiveRoom? _room;
+  DanmakuTextFilter? _textFilter;
   Worker? _toggleWorker;
   bool _showing = false;
   bool _connecting = false;
@@ -37,6 +41,7 @@ class AudioCompanionDanmaku {
     if (_room != null && _roomKey(_room!) == key) return;
     unawaited(detach());
     _room = detail;
+    _textFilter = DanmakuTextFilter(SettingsService.to.danmaku);
     _showing = SettingsService.to.danmaku.showAudioCompanionDanmaku.v;
     _toggleWorker?.dispose();
     _toggleWorker = ever(SettingsService.to.danmaku.showAudioCompanionDanmaku, _onToggleChanged);
@@ -51,6 +56,9 @@ class AudioCompanionDanmaku {
     _toggleWorker = null;
     _cancelIdleDisconnect();
     _room = null;
+    _textFilter?.dispose();
+    _textFilter = null;
+    _messageGate.clear();
     _showing = false;
     final engine = _engine;
     _engine = null;
@@ -85,6 +93,9 @@ class AudioCompanionDanmaku {
     engine.onMessage = (msg) {
       if (_engine != engine || !_showing) return;
       if (msg.type != LiveMessageType.chat) return;
+      if (!_messageGate.accepts(msg)) return;
+      if (_room?.platform == Sites.douyuSite && SettingsService.to.danmaku.blocksDouyuDanmaku(msg)) return;
+      if (_textFilter?.accepts(msg) != true) return;
       _main.addDanmakuMessage(msg);
       _main.state.value.player.videoController?.sendDanmaku(msg);
     };
@@ -97,6 +108,7 @@ class AudioCompanionDanmaku {
     if (_room == null) return;
     if (_showing == value) return;
     _showing = value;
+    _textFilter?.clear();
     // 切换瞬间清掉画面上残留的另一路弹幕，视觉立即切换。
     _main.clearRenderedDanmaku();
     _main.addSystemMessage(

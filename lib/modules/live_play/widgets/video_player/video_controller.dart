@@ -167,6 +167,8 @@ class DanmakuManager {
           userId: msg.userId,
           userName: msg.userName,
           isOwn: msg.isLocal,
+          repeatCount: msg.repeatCount,
+          enlargeOnRepeat: () => settings.enlargeRepeatedDanmaku.v,
           textColor: originalColor,
           // A single px/s value keeps portrait, landscape and desktop motion
           // consistent. Lane collision avoidance is handled by the engine.
@@ -181,7 +183,15 @@ class DanmakuManager {
 
     if (settings.enablePipDanmaku.v && isCompactMode) {
       final compactColor = settings.pipDanmakuUseOriginalColor.v ? originalColor : Color(settings.pipDanmakuColor.v);
-      pipController.send(BarrageItem(content: msg.message, isOwn: msg.isLocal, textColor: compactColor));
+      pipController.send(
+        BarrageItem(
+          content: msg.message,
+          isOwn: msg.isLocal,
+          textColor: compactColor,
+          repeatCount: msg.repeatCount,
+          enlargeOnRepeat: () => settings.enlargeRepeatedDanmaku.v,
+        ),
+      );
     }
   }
 

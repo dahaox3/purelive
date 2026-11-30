@@ -141,6 +141,9 @@ class DouyuDanmaku implements LiveDanmaku {
             type: LiveMessageType.chat,
             userName: jsonData["nn"].toString(),
             userId: jsonData['uid']?.toString() ?? '',
+            userLevel: jsonData['level']?.toString() ?? '',
+            fansLevel: jsonData['bl']?.toString() ?? '',
+            fansName: jsonData['bnn']?.toString() ?? '',
             message: jsonData["txt"].toString(),
             color: getColor(col),
             messageId: messageId.isEmpty ? '' : 'douyu:$messageId',
@@ -195,8 +198,9 @@ class DouyuDanmaku implements LiveDanmaku {
       List<int> buffer = utf8.encode(body);
 
       var writer = BinaryWriter([]);
-      writer.writeInt(4 + 4 + body.length + 1, 4, endian: Endian.little);
-      writer.writeInt(4 + 4 + body.length + 1, 4, endian: Endian.little);
+      final packetLength = 4 + 4 + buffer.length + 1;
+      writer.writeInt(packetLength, 4, endian: Endian.little);
+      writer.writeInt(packetLength, 4, endian: Endian.little);
       writer.writeInt(clientSendToServer, 2, endian: Endian.little);
       writer.writeInt(encrypted, 1, endian: Endian.little);
       writer.writeInt(reserved, 1, endian: Endian.little);

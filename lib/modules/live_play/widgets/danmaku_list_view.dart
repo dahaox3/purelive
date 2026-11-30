@@ -362,6 +362,51 @@ class DanmakuItem extends StatelessWidget {
 
   Future<void> _showActions(BuildContext context) => DanmakuMessageActions.show(context, danmaku);
 
+  Widget _buildText(BuildContext context, Color textColor, Color accent) {
+    Widget buildText(int count, double scale) {
+      final fontSize = AppTextStyles.t14.fontSize! * scale;
+      return Text.rich(
+        TextSpan(
+          children: [
+            TextSpan(
+              text: "${danmaku.userName}: ",
+              style: AppTextStyles.t14.copyWith(fontWeight: FontWeight.w700, color: textColor),
+            ),
+            TextSpan(
+              children: parseEmojis(danmaku.message, fontSize, textColor),
+              style: AppTextStyles.t14.copyWith(
+                fontSize: fontSize,
+                height: 1.45,
+                fontWeight: FontWeight.w500,
+                color: textColor,
+              ),
+            ),
+            if (count > 1)
+              TextSpan(
+                text: ' ×$count',
+                style: AppTextStyles.t14.copyWith(fontSize: fontSize, fontWeight: FontWeight.w700, color: accent),
+              ),
+          ],
+        ),
+      );
+    }
+
+    final repeats = danmaku.repeatCount;
+    if (repeats == null) return buildText(1, 1.0);
+    return ValueListenableBuilder<int>(
+      valueListenable: repeats,
+      builder: (context, count, _) => Obx(() {
+        final enlarge = SettingsService.to.danmaku.enlargeRepeatedDanmaku.v;
+        return TweenAnimationBuilder<double>(
+          tween: Tween(end: enlarge ? BarrageItem.scaleForRepeatCount(count) : 1.0),
+          duration: MediaQuery.disableAnimationsOf(context) ? Duration.zero : const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+          builder: (_, scale, _) => buildText(count, scale),
+        );
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     // SC 总开关（主设置 → 播放体验）关闭时，醒目留言不再渲染成卡片，
@@ -417,24 +462,7 @@ class DanmakuItem extends StatelessWidget {
                     onSecondaryTap: () => _showActions(context),
                     onLongPress: () => _showActions(context),
                     onDoubleTap: _copyMessage,
-                    child: Text.rich(
-                      TextSpan(
-                        children: [
-                          TextSpan(
-                            text: "${danmaku.userName}: ",
-                            style: AppTextStyles.t14.copyWith(fontWeight: FontWeight.w700, color: textColor),
-                          ),
-                          TextSpan(
-                            children: parseEmojis(danmaku.message, AppTextStyles.t14.fontSize!, textColor),
-                            style: AppTextStyles.t14.copyWith(
-                              height: 1.45,
-                              fontWeight: FontWeight.w500,
-                              color: textColor,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    child: _buildText(context, textColor, theme.colorScheme.primary),
                   ),
                 ),
               ],

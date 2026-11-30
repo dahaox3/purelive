@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flame_barrage/flame_barrage.dart';
 import 'package:flame_barrage/src/core/engine_clock.dart';
 import 'package:flame_barrage/src/model/barrage/engine_state.dart';
+import 'package:flame_barrage/src/render/barrage/barrage_repeat_display.dart';
 
 class _PendingBarrage {
   const _PendingBarrage(this.item, this.enqueuedAtMs);
@@ -123,9 +124,9 @@ class BarrageEngine extends FlameGame with TapCallbacks {
       if (!entry.active) continue;
 
       final double left = entry.x;
-      final double top = entry.y;
-      final double right = left + entry.width;
-      final double bottom = top + entry.height;
+      final double top = entry.visualTop;
+      final double right = left + entry.visualWidth;
+      final double bottom = top + entry.visualHeight;
 
       if (clickPos.x >= left && clickPos.x <= right && clickPos.y >= top && clickPos.y <= bottom) {
         event.handled = true;
@@ -141,7 +142,11 @@ class BarrageEngine extends FlameGame with TapCallbacks {
   bool triggerItemAt(double x, double y, {required bool longPress}) {
     for (var i = _activeEntries.length - 1; i >= 0; i--) {
       final entry = _activeEntries[i];
-      if (!entry.active || x < entry.x || x > entry.x + entry.width || y < entry.y || y > entry.y + entry.height) {
+      if (!entry.active ||
+          x < entry.x ||
+          x > entry.x + entry.visualWidth ||
+          y < entry.visualTop ||
+          y > entry.visualTop + entry.visualHeight) {
         continue;
       }
       final callback = longPress ? entry.item.onLongTapDown : entry.item.onTapUp;
@@ -160,9 +165,9 @@ class BarrageEngine extends FlameGame with TapCallbacks {
       final entry = _activeEntries[i];
       if (!entry.active) continue;
       if (clickPos.x >= entry.x &&
-          clickPos.x <= entry.x + entry.width &&
-          clickPos.y >= entry.y &&
-          clickPos.y <= entry.y + entry.height) {
+          clickPos.x <= entry.x + entry.visualWidth &&
+          clickPos.y >= entry.visualTop &&
+          clickPos.y <= entry.visualTop + entry.visualHeight) {
         event.handled = true;
         entry.item.onLongTapDown?.call();
         break;
@@ -178,9 +183,9 @@ class BarrageEngine extends FlameGame with TapCallbacks {
       final entry = _activeEntries[i];
       if (!entry.active) continue;
       if (clickPos.x >= entry.x &&
-          clickPos.x <= entry.x + entry.width &&
-          clickPos.y >= entry.y &&
-          clickPos.y <= entry.y + entry.height) {
+          clickPos.x <= entry.x + entry.visualWidth &&
+          clickPos.y >= entry.visualTop &&
+          clickPos.y <= entry.visualTop + entry.visualHeight) {
         event.handled = true;
         entry.item.onTapUp?.call();
         break;
@@ -275,12 +280,13 @@ class BarrageEngine extends FlameGame with TapCallbacks {
     for (int i = 0; i < len; i++) {
       final entry = _activeEntries[i];
       if (!entry.active) continue;
+      entry.repeatDisplay?.update(elapsed);
 
       if (entry.item.type == BarrageType.scroll) {
         final deltaMs = nowMs - entry.lastUpdateTime;
         entry.x -= entry.speed * deltaMs / 1000.0;
         entry.lastUpdateTime = nowMs;
-        if (entry.x + entry.width < 0) {
+        if (entry.x + entry.visualWidth < 0) {
           entry.active = false;
         }
       } else {
@@ -351,8 +357,20 @@ class BarrageEngine extends FlameGame with TapCallbacks {
     if (_trackManager.tracks.isEmpty) return;
     final fragments = _parser.parse(item.content);
     final layoutResult = _layout.layout(fragments, item: item, config: resolvedConfig);
+    final count = item.repeatCount;
+    final repeatDisplay = count == null
+        ? null
+        : BarrageRepeatDisplay(
+            count: count,
+            enlarge: item.enlargeOnRepeat,
+            contentWidth: layoutResult.width,
+            contentHeight: layoutResult.height,
+            fontSize: resolvedConfig.fontSize,
+            laneHeight: resolvedConfig.trackHeight,
+          );
     final mockEntry = _pool.obtain(item: item, creationTime: now)
-      ..width = layoutResult.width
+      ..repeatDisplay = repeatDisplay
+      ..width = repeatDisplay?.reservedWidth ?? layoutResult.width
       ..height = layoutResult.height
       ..lastUpdateTime = now
       ..spawnTime = now
@@ -401,7 +419,7 @@ class BarrageEngine extends FlameGame with TapCallbacks {
     mockEntry.y = startY;
     mockEntry.picture = picture;
     mockEntry.active = true;
-    track.lastRight = startX + layoutResult.width;
+    track.lastRight = startX + mockEntry.width;
     track.lastEntry = mockEntry;
     track.activeCount++;
     _activeEntries.add(mockEntry);
@@ -456,64 +474,37 @@ class BarrageEngine extends FlameGame with TapCallbacks {
     super.render(canvas);
     if (!_initialized) return;
     final double globalOpacity = _config.opacity.clamp(0.0, 1.0);
-    final int len = _activeEntries.length;
-    if (globalOpacity >= 1.0) {
-      for (int i = 0; i < len; i++) {
-        final entry = _activeEntries[i];
-        if (!entry.active || entry.picture == null) continue;
-        canvas.save();
-        canvas.translate(entry.x, entry.y);
-        // 自己发送的弹幕：半透明底 + 圆角描边框突出显示
-        if (entry.item.isOwn) _drawOwnFrame(canvas, entry);
-        canvas.drawPicture(entry.picture!);
-        if (entry.item.isOwn) {
-          final frameRect = Rect.fromLTWH(-3, -3, entry.width + 6, entry.height + 6);
-          final rrect = RRect.fromRectAndRadius(frameRect, const Radius.circular(5));
-          canvas.drawRRect(
-            rrect,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.0
-              ..color = const Color(0xFF4A9EFF),
-          );
-        }
-        canvas.restore();
+    final opacityPaint = globalOpacity >= 1.0
+        ? null
+        : (Paint()..color = const Color(0xFFFFFFFF).withValues(alpha: globalOpacity));
+    for (final entry in _activeEntries) {
+      final picture = entry.picture;
+      if (!entry.active || picture == null) continue;
+      final repeat = entry.repeatDisplay;
+      final scale = repeat?.scale ?? 1.0;
+      canvas.save();
+      canvas.translate(entry.x, entry.visualTop);
+      if (scale != 1.0) canvas.scale(scale);
+      final bounds = opacityPaint != null || entry.item.isOwn
+          ? Rect.fromLTWH(-3, -3, entry.visualWidth / scale + 6, entry.height + 6)
+          : null;
+      if (opacityPaint != null) canvas.saveLayer(bounds, opacityPaint);
+      final frame = entry.item.isOwn ? RRect.fromRectAndRadius(bounds!, const Radius.circular(5)) : null;
+      if (frame != null) canvas.drawRRect(frame, Paint()..color = const Color(0x59000000));
+      canvas.drawPicture(picture);
+      repeat?.renderBadge(canvas);
+      if (frame != null) {
+        canvas.drawRRect(
+          frame,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0
+            ..color = const Color(0xFF4A9EFF),
+        );
       }
-    } else {
-      final opacityPaint = Paint()
-        ..color = const Color(0xFFFFFFFF).withValues(alpha: globalOpacity)
-        ..isAntiAlias = true;
-      for (int i = 0; i < len; i++) {
-        final entry = _activeEntries[i];
-        if (!entry.active || entry.picture == null) continue;
-        canvas.save();
-        canvas.translate(entry.x, entry.y);
-        final bounds = Rect.fromLTWH(-3, -3, entry.width + 6, entry.height + 6);
-        canvas.saveLayer(bounds, opacityPaint);
-        // 自己发送的弹幕：半透明底 + 圆角描边框
-        if (entry.item.isOwn) _drawOwnFrame(canvas, entry);
-        canvas.drawPicture(entry.picture!);
-        if (entry.item.isOwn) {
-          final frameRect = Rect.fromLTWH(-3, -3, entry.width + 6, entry.height + 6);
-          canvas.drawRRect(
-            RRect.fromRectAndRadius(frameRect, const Radius.circular(5)),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.0
-              ..color = const Color(0xFF4A9EFF),
-          );
-        }
-        canvas.restore();
-        canvas.restore();
-      }
+      if (opacityPaint != null) canvas.restore();
+      canvas.restore();
     }
-  }
-
-  /// 自己发送的弹幕：绘制半透明深色底，突出描边框内的内容
-  void _drawOwnFrame(Canvas canvas, BarrageEntry entry) {
-    final bounds = Rect.fromLTWH(-3, -3, entry.width + 6, entry.height + 6);
-    final rrect = RRect.fromRectAndRadius(bounds, const Radius.circular(5));
-    canvas.drawRRect(rrect, Paint()..color = const Color(0x59000000));
   }
 
   void clear() {

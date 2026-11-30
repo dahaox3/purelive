@@ -20,6 +20,7 @@ class BarragePool {
   }
 
   void recycle(BarrageEntry entry) {
+    entry.disposeRepeatDisplay();
     if (_pool.length < maxSize) {
       _pool.addLast(entry);
     }

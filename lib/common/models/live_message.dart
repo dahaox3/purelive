@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 enum LiveMessageType {
   /// 聊天
   chat,
@@ -60,6 +62,18 @@ class LiveMessage {
   /// Original platform timestamp. A missing timestamp means the platform did
   /// not expose one and reception time is used for ordering instead.
   final DateTime? sentAt;
+
+  ValueNotifier<int>? _repeatCount;
+  ValueListenable<int>? get repeatCount => _repeatCount;
+
+  void countRepeat() {
+    final counter = _repeatCount ??= ValueNotifier<int>(1);
+    counter.value++;
+  }
+
+  void trackRepeats() {
+    _repeatCount ??= ValueNotifier<int>(1);
+  }
 
   LiveMessage({
     required this.type,
