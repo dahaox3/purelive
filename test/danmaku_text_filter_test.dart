@@ -106,6 +106,59 @@ void main() {
     expect(first.repeatCount!.value, 2);
   });
 
+  test('normalizes common chat variants without rewriting the first message', () {
+    const variants = [
+      ('ＧＧ！', 'gg'),
+      ('哈哈', '哈 哈 哈 哈！！'),
+      ('666', '６６６６～'),
+      ('２３３', '233333'),
+      ('今天商店免费领取', '今天 商店　免费领取！'),
+    ];
+    for (final (original, variant) in variants) {
+      final filter = DanmakuSimilarityFilter(similarityThreshold: 100);
+      final first = _chat(original);
+      expect(filter.shouldDisplay(first), isTrue);
+      expect(filter.shouldDisplay(_chat(variant)), isFalse, reason: '$original / $variant');
+      expect(first.repeatCount!.value, 2);
+      expect(first.message, original);
+    }
+  });
+
+  test('uses whole sentences and preserves differences in negation, questions, and numbers', () {
+    const distinct = [
+      ('开团', '不开团'),
+      ('今天主播的表现', '今天主播的表现非常好'),
+      ('这把我们应该能打赢对面', '这把我们应该不能打赢对面'),
+      ('今晚九点开播', '今晚九点开播吗？'),
+      ('今天直播间热度1200人', '今天直播间热度1300人'),
+      ('这次真的很有意思', '这次真的很有意思？'),
+    ];
+    for (final (original, different) in distinct) {
+      final filter = DanmakuSimilarityFilter();
+      final first = _chat(original);
+      expect(filter.shouldDisplay(first), isTrue);
+      expect(filter.shouldDisplay(_chat(different)), isTrue, reason: '$original / $different');
+      expect(first.repeatCount!.value, 1);
+    }
+
+    final filter = DanmakuSimilarityFilter();
+    final first = _chat('阿强刚刚抽到了限定皮肤');
+    expect(filter.shouldDisplay(first), isTrue);
+    expect(filter.shouldDisplay(_chat('阿强刚刚抽道了限定皮肤')), isFalse);
+    expect(first.repeatCount!.value, 2);
+  });
+
+  test('merges a near match with the most similar first message', () {
+    final filter = DanmakuSimilarityFilter(similarityThreshold: 80);
+    final earlier = _chat('abcdefgxyz');
+    final closest = _chat('abcdefghij');
+    expect(filter.shouldDisplay(earlier), isTrue);
+    expect(filter.shouldDisplay(closest), isTrue);
+    expect(filter.shouldDisplay(_chat('abcdefghiz')), isFalse);
+    expect(earlier.repeatCount!.value, 1);
+    expect(closest.repeatCount!.value, 2);
+  });
+
   test('merge window rolls with each duplicate and restarts after expiry', () {
     final repeated = RepeatedDanmakuFilter();
     final first = _chat('same');

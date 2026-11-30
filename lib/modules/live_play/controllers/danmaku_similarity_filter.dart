@@ -1,3 +1,5 @@
+import 'dart:math' show min;
+
 import 'package:fuzzywuzzy/fuzzywuzzy.dart';
 import 'package:pure_live/common/models/live_message.dart';
 
@@ -69,7 +71,7 @@ class DanmakuSimilarityFilter {
   /// Returns `true` when the message is considered new.
   /// A match increments the displayed message's counter and keeps its content.
   bool shouldDisplay(LiveMessage message) {
-    final normalizedText = message.message.trim();
+    final normalizedText = _SimilarityText.normalize(message.message);
 
     if (normalizedText.isEmpty) {
       return false;
@@ -88,25 +90,31 @@ class DanmakuSimilarityFilter {
       return false;
     }
 
-    // Compare only the newest bounded window. Iteration still stays allocation
-    // free; old retained entries are skipped before fuzzy matching begins.
+    final incoming = _SimilarityText(normalizedText);
+    // Search the recent window for the closest first message. A similar
+    // variant never becomes a new comparison target for the group.
     var skipped = (_cache.length - _maxComparisons).clamp(0, _cache.length);
+    MapEntry<String, _CachedDanmaku>? bestMatch;
+    var bestScore = _similarityThreshold - 1;
     for (final entry in _cache.entries) {
       if (skipped > 0) {
         skipped--;
         continue;
       }
       _lastComparisonCount++;
-      final similarity = partialRatio(entry.key, normalizedText);
-
-      if (similarity >= _similarityThreshold) {
-        _mergeInto(entry.key, entry.value, now);
-        return false;
+      final similarity = incoming.scoreAgainst(entry.value.text, _similarityThreshold);
+      if (similarity != null && similarity > bestScore) {
+        bestScore = similarity;
+        bestMatch = entry;
       }
+    }
+    if (bestMatch != null) {
+      _mergeInto(bestMatch.key, bestMatch.value, now);
+      return false;
     }
 
     message.trackRepeats();
-    _cache[normalizedText] = _CachedDanmaku(message, now);
+    _cache[normalizedText] = _CachedDanmaku(message, incoming, now);
 
     _trimCache();
 
@@ -139,8 +147,70 @@ class DanmakuSimilarityFilter {
 }
 
 class _CachedDanmaku {
-  _CachedDanmaku(this.message, this.lastSeenAt);
+  _CachedDanmaku(this.message, this.text, this.lastSeenAt);
 
   final LiveMessage message;
+  final _SimilarityText text;
   DateTime lastSeenAt;
+}
+
+class _SimilarityText {
+  _SimilarityText(this.text);
+
+  // Pakku normalizes width, spacing, and decorative endings before matching.
+  // https://github.com/dahaox3/pakku.js/blob/3477ee0/pakkujs/core/combine_worker.ts
+  static final _fullWidth = RegExp(r'[\uFF01-\uFF5E]');
+  static final _spaces = RegExp(r'\s+');
+  static final _hanSpaces = RegExp(r'(\p{Script=Han}) (?=\p{Script=Han})', unicode: true);
+  static final _endingDecoration = RegExp(r'[.!。,，…~\s]+$');
+  static final _repeatedInterjection = RegExp(r'^([哈呵嘿嘻啊哇哦好])\1+$');
+  static final _repeatedSix = RegExp(r'^6(?: ?6){2,}$');
+  static final _repeated233 = RegExp(r'^2(?: ?3){2,}$');
+  static final _meaningfulTokens = RegExp(r"\d+(?:[.:/-]\d+)*|[不没沒未无無别別非勿否?吗嗎嘛]|\b(?:no|not|never|without)\b|n['’]t\b");
+
+  final String text;
+  late final _tokens = _meaningfulTokens.allMatches(text).map((match) => match[0]).join('\n');
+  late final _counts = _countCharacters(text);
+
+  static String normalize(String raw) {
+    final folded = raw
+        .replaceAllMapped(_fullWidth, (match) => String.fromCharCode(match[0]!.codeUnitAt(0) - 0xFEE0))
+        .replaceAll(_spaces, ' ')
+        .trim()
+        .toLowerCase();
+    final stripped = folded.replaceAll(_endingDecoration, '');
+    final text = (stripped.isEmpty ? folded : stripped).replaceAllMapped(_hanSpaces, (match) => match[1]!);
+    if (_repeatedInterjection.hasMatch(text)) return text.substring(0, 2);
+    if (_repeatedSix.hasMatch(text)) return '666';
+    if (_repeated233.hasMatch(text)) return '233';
+    return text;
+  }
+
+  int? scoreAgainst(_SimilarityText other, int threshold) {
+    final shortestLength = min(text.length, other.text.length);
+    final totalLength = text.length + other.text.length;
+    // Keep short phrases conservative and bound the work for pasted text.
+    if (shortestLength < 5 || totalLength - shortestLength > 160) return null;
+    if ((200 * shortestLength / totalLength).round() < threshold) return null;
+    if (_tokens != other._tokens) return null;
+    if (text.length != other.text.length && (text.contains(other.text) || other.text.contains(text))) return null;
+
+    // Pakku compares character frequencies. Use their overlap as an upper
+    // bound and then check the whole sentence in order with the existing ratio.
+    var shared = 0;
+    for (final entry in _counts.entries) {
+      shared += min(entry.value, other._counts[entry.key] ?? 0);
+    }
+    if ((200 * shared / totalLength).round() < threshold) return null;
+    final score = ratio(text, other.text);
+    return score >= threshold ? score : null;
+  }
+
+  static Map<int, int> _countCharacters(String text) {
+    final counts = <int, int>{};
+    for (final unit in text.codeUnits) {
+      counts.update(unit, (count) => count + 1, ifAbsent: () => 1);
+    }
+    return counts;
+  }
 }
